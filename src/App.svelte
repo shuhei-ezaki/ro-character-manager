@@ -22,7 +22,7 @@
   }
 </script>
 
-<main>
+<main class:matrix-view={active === 'list'}>
   <h1>クールタイム帳 (画面認識版)</h1>
 
   <nav class="tabs">
@@ -70,5 +70,31 @@
   .tabs button.active {
     border-bottom-color: #2563eb;
     font-weight: bold;
+  }
+  :global(body:has(.matrix-view)) {
+    background: #13111d;
+  }
+  .matrix-view {
+    max-width: none;
+    color: #eeecfa;
+    color-scheme: dark;
+  }
+  .matrix-view h1 {
+    font-size: 1.15rem;
+    margin: 0 0 .7rem;
+    padding: .4rem 0 .8rem;
+    border-bottom: 2px solid #9279db;
+  }
+  .matrix-view .tabs {
+    overflow-x: auto;
+    border-color: #454054;
+  }
+  .matrix-view .tabs button {
+    color: #c8c2d7;
+    white-space: nowrap;
+  }
+  .matrix-view .tabs button.active {
+    color: #f2ecff;
+    border-color: #b09ae8;
   }
 </style>

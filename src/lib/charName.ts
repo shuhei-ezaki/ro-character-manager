@@ -1,23 +1,42 @@
 // 基本情報ウィンドウからいまのキャラ名を取り出す。
 //
-// 名前欄はアンカー(ツールバーの歯車アイコン)から一定の位置にあるので、
-// アンカーが見つかればそこからの相対位置で切り出せる。
+// ステータスの行数によって歯車から名前欄までの距離が変わる。
+// 歯車の上にある基本情報タイトルバーを見つけ、両端のボタンの間を読む。
 // チャット欄と違って背景は明るく文字は黒いので、暗い側を文字とみなす。
 
+import { infoTitleLeft, infoTitleRight } from '../anchors/infoTitle';
+import { scaleTemplate, scoreAt } from './anchorMatch';
 import { adaptiveBinarize } from './binary';
 import type { GrayFrame } from './frameDiff';
-import { fingerprintRegion, type TextFingerprint } from './textMask';
+import { fingerprintRegion, type Rect, type TextFingerprint } from './textMask';
 
-/**
- * 歯車アイコンのアンカー位置から見た、名前欄の位置と大きさ。
- * 実機のスクリーンショットで計測(アンカー(16,191) に対し 名前は x18..62 / y34..44)。
- */
-export const CHAR_NAME_REGION = {
-  offsetX: 7,
-  offsetY: -157,
-  width: 180,
-  height: 12,
-};
+interface GearPosition { x: number; y: number; scale?: number }
+
+function findTitleText(frame: GrayFrame, gear: GearPosition): Rect | null {
+  const scale = gear.scale ?? 1;
+  const px = (value: number) => Math.round(value * scale);
+  const left = scaleTemplate(infoTitleLeft, scale);
+  const right = scaleTemplate(infoTitleRight, scale);
+  // 等倍のタイトルバーではボタンの左端どうしが203px離れている。
+  const spacing = px(203);
+  const xMin = Math.max(0, gear.x - px(20));
+  const xMax = Math.min(gear.x + px(10), frame.width - spacing - right.width);
+  const yMin = Math.max(0, gear.y - px(250));
+  const yMax = Math.min(gear.y - px(60), frame.height - px(12));
+  let bestScore = 0;
+  let rect: Rect | null = null;
+  for (let y = yMin; y <= yMax; y++) {
+    for (let x = xMin; x <= xMax; x++) {
+      const leftScore = scoreAt(frame, x, y, left);
+      if (leftScore < 0.94) continue;
+      const score = Math.min(leftScore, scoreAt(frame, x + spacing, y, right));
+      if (score < 0.94 || score <= bestScore) continue;
+      bestScore = score;
+      rect = { x: x + px(12), y, width: spacing - px(13), height: px(12) };
+    }
+  }
+  return rect;
+}
 
 export const CHAR_NAME_BINARIZE = {
   polarity: 'darker' as const,
@@ -27,17 +46,10 @@ export const CHAR_NAME_BINARIZE = {
 
 export function extractCharacterName(
   frame: GrayFrame,
-  anchor: { x: number; y: number },
+  anchor: GearPosition,
 ): TextFingerprint | null {
-  const rect = {
-    x: anchor.x + CHAR_NAME_REGION.offsetX,
-    y: anchor.y + CHAR_NAME_REGION.offsetY,
-    width: CHAR_NAME_REGION.width,
-    height: CHAR_NAME_REGION.height,
-  };
-  if (rect.x < 0 || rect.y < 0 || rect.x + rect.width > frame.width || rect.y + rect.height > frame.height) {
-    return null;
-  }
+  const rect = findTitleText(frame, anchor);
+  if (!rect) return null;
 
   // 名前欄だけを二値化する。範囲が狭いので背景の明るさも素直に推定できる
   const region: GrayFrame = {
@@ -57,5 +69,9 @@ export function extractCharacterName(
     CHAR_NAME_BINARIZE.margin,
   );
 
-  return fingerprintRegion(binary, { x: 0, y: 0, width: rect.width, height: rect.height });
+  const name = fingerprintRegion(binary, { x: 0, y: 0, width: rect.width, height: rect.height });
+  if (!name) return null;
+  name.rect.x += rect.x;
+  name.rect.y += rect.y;
+  return name;
 }

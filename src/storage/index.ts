@@ -6,6 +6,8 @@ export interface CharacterEntry {
   jobName?: string;
   printId: string;
   jobPrintId?: string;
+  /** チャットに残っている入場行。取り消し後も同じ行を再記録しない。 */
+  visibleMdIds?: string[];
 }
 
 export interface MdEntry {
@@ -13,6 +15,8 @@ export interface MdEntry {
   name: string;
   printId?: string;
   recordOn: 'enter' | 'clear' | 'leave';
+  resetCount?: number;
+  minimumHours?: number;
 }
 
 export interface QuestEntry {
@@ -99,11 +103,11 @@ const MAX_LOG_ENTRIES = 200;
 
 function load<T>(key: string, fallback: T): T {
   const raw = localStorage.getItem(key);
-  if (!raw) return fallback;
+  if (!raw) return structuredClone(fallback);
   try {
     return JSON.parse(raw) as T;
   } catch {
-    return fallback;
+    return structuredClone(fallback);
   }
 }
 

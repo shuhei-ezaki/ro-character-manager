@@ -10,7 +10,7 @@
   import type { CaptureSession } from '../capture/types';
   import type { FoundAnchor, WorkerOutMessage } from '../worker/protocol';
   import { storage } from '../storage';
-  import { registerMdSightings } from '../mdRegistry';
+  import { registerMdSightings, resetMdDetection } from '../mdRegistry';
 
   let { onMdAdded }: { onMdAdded?: () => void } = $props();
 
@@ -50,7 +50,12 @@
   function drawCurrentCharacter(
     crop: { width: number; height: number; data: Uint8ClampedArray } | null,
   ): void {
-    if (!characterCanvas || !crop) return;
+    if (!characterCanvas) return;
+    if (!crop) {
+      characterCanvas.width = 0;
+      characterCanvas.height = 0;
+      return;
+    }
     characterCanvas.width = crop.width;
     characterCanvas.height = crop.height;
     const ctx = characterCanvas.getContext('2d');
@@ -124,7 +129,7 @@
         );
         drawCurrentCharacter(msg.currentCharacter);
 
-        const result = registerMdSightings(msg.sightings, msg.at);
+        const result = registerMdSightings(msg);
         if (result.added.length > 0 || result.recorded.length > 0) {
           mdAddedCount += result.added.length;
           mdRecordedCount += result.recorded.length;
@@ -191,11 +196,13 @@
 
   function stop(): void {
     monitoring = false;
+    drawCurrentCharacter(null);
     if (timer !== null) {
       clearInterval(timer);
       timer = null;
     }
     worker?.terminate();
+    resetMdDetection();
     worker = null;
     session?.stop();
     session = null;
@@ -302,7 +309,7 @@
     </dd>
     <dt>いまのキャラ</dt>
     <dd>
-      <canvas bind:this={characterCanvas} class="character"></canvas>
+      <canvas bind:this={characterCanvas} width="0" height="0" class="character"></canvas>
     </dd>
     <dt>MD名の検出</dt>
     <dd>

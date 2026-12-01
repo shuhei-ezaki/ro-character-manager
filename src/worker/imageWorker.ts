@@ -17,11 +17,11 @@ import {
   type AnchorTemplate,
 } from '../lib/anchorMatch';
 import { adaptiveBinarize, CHAT_TEXT_BINARIZE } from '../lib/binary';
-import { CHAR_NAME_REGION, extractCharacterName } from '../lib/charName';
+import { extractCharacterName } from '../lib/charName';
 import { fingerprintSimilarity } from '../lib/fingerprintMatch';
 import { diffRatio, toGrayscale, type GrayFrame } from '../lib/frameDiff';
 import { findMdNames } from '../lib/mdName';
-import type { FoundAnchor, MdNameSighting, WorkerInMessage, WorkerOutMessage } from './protocol';
+import type { FoundAnchor, MdNameResultMessage, MdNameSighting, WorkerInMessage, WorkerOutMessage } from './protocol';
 
 const DIFF_DOWNSCALE = 8;
 const CHANGE_THRESHOLD = 0.02; // 要実機調整
@@ -43,6 +43,8 @@ interface CachedAnchor {
 let canvas: OffscreenCanvas | null = null;
 let ctx: OffscreenCanvasRenderingContext2D | null = null;
 let lastSmall: GrayFrame | null = null;
+let lastFull: GrayFrame | null = null;
+let lastDetection: MdNameResultMessage | null = null;
 const cache = new Map<string, CachedAnchor>();
 
 self.onmessage = (ev: MessageEvent<WorkerInMessage>) => {
@@ -78,14 +80,23 @@ function handleFrame(bitmap: ImageBitmap, at: number): void {
   const imageData = ctx!.getImageData(0, 0, width, height);
   const full = toGrayscale({ width, height, data: imageData.data });
 
-  const changed = checkChanged(full, at);
-  if (changed) {
-    const anchors = detectAnchors(full, at);
-    detectMdNames(full, imageData, at, anchors);
+  checkChanged(full, at);
+  // 名前やチャット1行だけの変化も判定対象。完全に同じ画面は前回の検出結果で2回目の確認を行う。
+  if (lastFull?.width === width && lastFull.height === height &&
+      full.data.every((value, i) => value === lastFull!.data[i])) {
+    if (lastDetection) {
+      post({ ...lastDetection, at });
+      lastDetection = null;
+    }
+    return;
   }
+  lastFull = full;
+  const anchors = detectAnchors(full, at);
+  lastDetection = detectMdNames(full, imageData, at, anchors);
+  post(lastDetection);
 }
 
-function detectMdNames(full: GrayFrame, imageData: ImageData, at: number, anchors: FoundAnchor[]): void {
+function detectMdNames(full: GrayFrame, imageData: ImageData, at: number, anchors: FoundAnchor[]): MdNameResultMessage {
   const binary = adaptiveBinarize(
     full,
     CHAT_TEXT_BINARIZE.polarity,
@@ -114,20 +125,10 @@ function detectMdNames(full: GrayFrame, imageData: ImageData, at: number, anchor
     };
   });
 
-  if (sightings.length === 0) return;
+  const rect = currentName?.rect;
+  const currentCharacter = rect ? cropRgba(imageData, rect.x, rect.y, rect.width, rect.height) : null;
 
-  const currentCharacter =
-    gear && currentName
-      ? cropRgba(
-          imageData,
-          gear.x + CHAR_NAME_REGION.offsetX,
-          gear.y + CHAR_NAME_REGION.offsetY,
-          CHAR_NAME_REGION.width,
-          CHAR_NAME_REGION.height,
-        )
-      : null;
-
-  post({ type: 'md-name-result', at, sightings, currentCharacter });
+  return { type: 'md-name-result', at, sightings, currentCharacter, characterPrint: currentName };
 }
 
 /** 一覧に表示するための切り抜き(元の色のまま)。 */

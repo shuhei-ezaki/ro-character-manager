@@ -74,6 +74,7 @@ export interface MdNameResultMessage {
   sightings: MdNameSighting[];
   /** 基本情報ウィンドウから読み取った、いまのキャラ名の切り抜き */
   currentCharacter: { width: number; height: number; data: Uint8ClampedArray } | null;
+  characterPrint: Pick<MdNameSighting, 'width' | 'height' | 'bits'> | null;
 }
 
 export type WorkerOutMessage = DiffResultMessage | AnchorResultMessage | MdNameResultMessage;
