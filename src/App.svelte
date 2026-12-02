@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { prepareMdThumbnails } from './lib/mdTextKey';
+  import { storage } from './storage';
   import ListTab from './tabs/ListTab.svelte';
   import MonitorTab from './tabs/MonitorTab.svelte';
   import PlaceholderTab from './tabs/PlaceholderTab.svelte';
@@ -14,87 +16,58 @@
   ];
 
   let active = $state<TabId>('monitor');
+  let monitoring = $state(false);
   let listTab = $state<ListTab>();
+  const initialMdImages = prepareMdThumbnails(storage.loadPrints().mdPrints);
 
-  // 監視中に新しいMDが見つかったら、一覧タブを開いた時に最新の内容が出るようにする
-  function handleMdAdded(): void {
-    listTab?.refresh();
-  }
 </script>
 
-<main class:matrix-view={active === 'list'}>
-  <h1>クールタイム帳 (画面認識版)</h1>
+<header class="topbar">
+  <h1><img src="/favicon.svg" width="24" height="24" alt="" />クールタイム帳</h1>
+  <span class="state" class:live={monitoring} role="status">{monitoring ? '監視中' : '監視停止中'}</span>
+</header>
 
-  <nav class="tabs">
+<div class="layout">
+  <nav aria-label="メインナビゲーション">
     {#each tabs as tab (tab.id)}
-      <button class:active={active === tab.id} onclick={() => (active = tab.id)}>
-        {tab.label}
-      </button>
+      <button type="button" aria-current={active === tab.id ? 'page' : undefined}
+        onclick={() => (active = tab.id)}>{tab.label}</button>
     {/each}
   </nav>
 
-  <section class="panel">
-    <!-- タブを切り替えても監視を止めないため、表示を切り替えるだけにする -->
-    <div hidden={active !== 'monitor'}>
-      <MonitorTab onMdAdded={handleMdAdded} />
-    </div>
-    <div hidden={active !== 'list'}>
-      <ListTab bind:this={listTab} />
-    </div>
-    {#if active !== 'monitor' && active !== 'list'}
-      <PlaceholderTab label={tabs.find((t) => t.id === active)?.label ?? ''} />
-    {/if}
-  </section>
-</main>
+  <main>
+    {#await initialMdImages}
+      <p role="status">MD一覧を読み込み中…</p>
+    {:then}
+      <!-- 別の画面を開いても監視セッションと一覧を保持する。 -->
+      <div hidden={active !== 'monitor'}>
+        <MonitorTab bind:monitoring onListChanged={() => listTab?.refresh()} />
+      </div>
+      <div hidden={active !== 'list'}>
+        <ListTab bind:this={listTab} />
+      </div>
+      {#if active !== 'monitor' && active !== 'list'}
+        <PlaceholderTab label={tabs.find((tab) => tab.id === active)?.label ?? ''} />
+      {/if}
+    {/await}
+  </main>
+</div>
 
 <style>
-  main {
-    max-width: 960px;
-    margin: 0 auto;
-    padding: 1rem;
-    font-family: system-ui, sans-serif;
-  }
-  .tabs {
-    display: flex;
-    gap: 0.5rem;
-    border-bottom: 1px solid #ccc;
-    margin-bottom: 1rem;
-  }
-  .tabs button {
-    padding: 0.5rem 1rem;
-    border: none;
-    background: none;
-    cursor: pointer;
-    border-bottom: 2px solid transparent;
-  }
-  .tabs button.active {
-    border-bottom-color: #2563eb;
-    font-weight: bold;
-  }
-  :global(body:has(.matrix-view)) {
-    background: #13111d;
-  }
-  .matrix-view {
-    max-width: none;
-    color: #eeecfa;
-    color-scheme: dark;
-  }
-  .matrix-view h1 {
-    font-size: 1.15rem;
-    margin: 0 0 .7rem;
-    padding: .4rem 0 .8rem;
-    border-bottom: 2px solid #9279db;
-  }
-  .matrix-view .tabs {
-    overflow-x: auto;
-    border-color: #454054;
-  }
-  .matrix-view .tabs button {
-    color: #c8c2d7;
-    white-space: nowrap;
-  }
-  .matrix-view .tabs button.active {
-    color: #f2ecff;
-    border-color: #b09ae8;
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.8rem; padding: .7rem clamp(1rem, 2vw, 2rem); border-bottom: 1px solid var(--line); }
+  h1 { display: flex; align-items: center; gap: .65rem; font-size: 1.15rem; }
+  .state { display: inline-flex; align-items: center; gap: .45rem; color: var(--soft); font-size: .82rem; white-space: nowrap; }
+  .state::before { content: ''; width: .48rem; height: .48rem; background: currentColor; border-radius: 50%; }
+  .state.live { color: var(--ready); }
+  .layout { display: grid; grid-template-columns: clamp(7.5rem, 11vw, 11rem) minmax(0, 1fr); min-height: calc(100dvh - 3.8rem); }
+  nav { display: flex; flex-direction: column; gap: .25rem; padding: 1.4rem .65rem; border-right: 1px solid var(--line); }
+  nav button { text-align: left; background: transparent; border: 0; border-radius: 0; padding: .7rem 1rem; color: var(--soft); white-space: nowrap; }
+  nav button[aria-current] { color: var(--accent); background: var(--panel); box-shadow: inset 2px 0 var(--accent); }
+  main { min-width: 0; padding: clamp(1rem, 2vw, 2rem); }
+  @media (max-width: 700px) {
+    .layout { display: block; }
+    nav { flex-direction: row; overflow-x: auto; border: 0; border-bottom: 1px solid var(--line); padding: .25rem .5rem 0; gap: 0; }
+    nav button { padding: .65rem .6rem; font-size: .9rem; }
+    nav button[aria-current] { box-shadow: inset 0 -2px var(--accent); }
   }
 </style>

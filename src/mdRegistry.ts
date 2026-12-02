@@ -1,34 +1,19 @@
-// 検出したMD名の指紋を、登録済みのMDと照合して一覧に追加する。
-//
-// 文字として読めるわけではないので、名前は後からユーザーが付ける。
-// 名前が付くまでは切り抜き画像をラベルとして一覧に表示する(仕様書の方針どおり)。
+// 入場ログから読めたMD名と登録済みの指紋を照合し、キャラ別に記録する。
 
-import { hammingRatio } from './lib/hamming';
+import { findMdGroup, groupMds, mdNameKey, recognizeMdName, sameMdPrint } from './lib/mdGroups';
 import {
-  decodeBits, encodeBits, storage, type CharacterEntry, type MdEntry, type PrintEntry, type RecordEntry,
+  encodeBits, storage, type CharacterEntry, type MdEntry, type PrintEntry, type RecordEntry,
 } from './storage';
 import type { MdNameResultMessage, MdNameSighting } from './worker/protocol';
 
-/** 同じMD名とみなすビットの差の上限 */
-const SAME_PRINT_THRESHOLD = 0.03;
-// 未登録のMDは2フレーム連続で見えたときに登録する。
+// MD名の再検出と、基本情報の名前欄の連続一致を確認する。
 let previousFrame: MdNameResultMessage | null = null;
 
 export function resetMdDetection(): void {
   previousFrame = null;
 }
 
-function matchesPrint(sighting: MdNameSighting, print: PrintEntry): boolean {
-  if (print.width !== sighting.width || print.height !== sighting.height) return false;
-  return hammingRatio(sighting.bits, decodeBits(print.bits)) < SAME_PRINT_THRESHOLD;
-}
-
 type Fingerprint = NonNullable<MdNameResultMessage['characterPrint']>;
-
-function matchesSighting(a: Fingerprint, b: Fingerprint): boolean {
-  if (a.width !== b.width || a.height !== b.height) return false;
-  return hammingRatio(a.bits, b.bits) < SAME_PRINT_THRESHOLD;
-}
 
 function toDataUrl(thumbnail: MdNameSighting['thumbnail']): string | undefined {
   const canvas = document.createElement('canvas');
@@ -44,6 +29,7 @@ function toDataUrl(thumbnail: MdNameSighting['thumbnail']): string | undefined {
 }
 
 export interface RegisterResult {
+  characterAdded: boolean;
   added: MdEntry[];
   known: number;
   /** 自キャラの入場として新しく記録したMD */
@@ -58,17 +44,15 @@ export function nextEntryAt(md: MdEntry, at: number): number {
   return Math.max(resetDayStart + (md.resetCount ?? 1) * DAY, at + (md.minimumHours ?? 0) * HOUR);
 }
 
-/** 同じ名前欄を見ていた2回の読み取りなら、最初に入場行が見えた時刻を使う。 */
-function firstSelfSighting(previous: MdNameResultMessage | null, character: Fingerprint | null, sighting: MdNameSighting, at: number): number {
-  const last = previous?.characterPrint;
-  if (!previous || !last || !character || last.width !== character.width || last.height !== character.height) return at;
-  if (!last.bits.every((byte, i) => byte === character.bits[i])) return at;
-  return previous.sightings.some((s) => s.isSelf && matchesSighting(s, sighting)) ? previous.at : at;
+function sameCharacter(a: Fingerprint | null | undefined, b: Fingerprint | null): boolean {
+  return !!a && !!b && a.width === b.width && a.height === b.height &&
+    a.bits.length === b.bits.length && a.bits.every((byte, i) => byte === b.bits[i]);
 }
 
 export function registerMdSightings(frame: MdNameResultMessage): RegisterResult {
   const { sightings, at, characterPrint, currentCharacter } = frame;
   const previous = previousFrame;
+  const confirmedName = sameCharacter(previous?.characterPrint, characterPrint);
   previousFrame = frame;
   const data = storage.loadData();
   const prints = storage.loadPrints();
@@ -83,7 +67,7 @@ export function registerMdSightings(frame: MdNameResultMessage): RegisterResult 
     // 基本情報欄どうしの比較では、似た別名をまとめないよう文字の形を厳密に照合する。
     const print = prints.characterPrints.find((p) => p.width === width && p.height === height && p.bits === encoded);
     character = print && data.characters.find((c) => c.printId === print.id);
-    if (!character && sightings.some((s) => s.isSelf)) {
+    if (!character && (confirmedName || sightings.some((s) => s.isSelf))) {
       const id = crypto.randomUUID();
       character = { id, printId: print?.id ?? id, name: `キャラ${data.characters.length + 1}` };
       data.characters.push(character);
@@ -98,34 +82,40 @@ export function registerMdSightings(frame: MdNameResultMessage): RegisterResult 
   }
   const visible = new Set<string>();
   const detectedMds = new Set<string>();
+  const groups = sightings.length ? groupMds(data.mds, prints.mdPrints) : [];
 
   for (const sighting of sightings) {
-    const print = prints.mdPrints.find((p) => matchesPrint(sighting, p));
-    let md = print && data.mds.find((m) => m.printId === print.id);
-    if (md) {
+    const name = recognizeMdName(sighting);
+    let group = findMdGroup(groups, sighting, name);
+    if (group) {
       known++;
     } else {
-      if (!previous?.sightings.some((s) => matchesSighting(s, sighting))) continue;
+      // 同じフレームの基本情報と入場者名が一致すれば、次の読み取りまで行が残る必要はない。
+      const confirmedSelfEntry = !!character && sighting.isSelf;
+      if (!confirmedSelfEntry && !previous?.sightings.some((s) => sameMdPrint(s, sighting))) continue;
       const id = crypto.randomUUID();
-      prints.mdPrints.push({
-        id, bits: encodeBits(sighting.bits), width: sighting.width,
+      const entry = {
+        id, textKey: sighting.textKey, bits: encodeBits(sighting.bits), width: sighting.width,
         height: sighting.height, thumbnail: toDataUrl(sighting.thumbnail),
-      });
-      md = { id, name: '', printId: id, recordOn: 'enter' };
+      };
+      prints.mdPrints.push(entry);
+      const md: MdEntry = { id, name: name ?? '', printId: id, recordOn: 'enter' };
+      group = { md, ids: new Set([id]), prints: [{ entry, fingerprint: sighting }] };
+      groups.push(group);
       data.mds.push(md);
       added.push(md);
     }
-    detectedMds.add(md.id);
+    const { md, ids } = group;
+    for (const id of ids) detectedMds.add(id);
     if (!character || !sighting.isSelf || visible.has(md.id)) continue;
     visible.add(md.id);
-    if (character.visibleMdIds?.includes(md.id)) continue;
+    if (character.visibleMdIds?.some((id) => ids.has(id))) continue;
 
-    const firstSeen = added.includes(md) ? firstSelfSighting(previous, characterPrint, sighting, at) : at;
-    const coolingDown = data.records.some((r) => r.targetType === 'md' && r.targetId === md.id &&
-      r.characterId === character.id && nextEntryAt(md, r.at) > firstSeen);
+    const coolingDown = data.records.some((r) => r.targetType === 'md' && ids.has(r.targetId) &&
+      r.characterId === character.id && nextEntryAt(md, r.at) > at);
     if (coolingDown) continue;
     data.records.push({
-      id: crypto.randomUUID(), at: firstSeen, characterId: character.id,
+      id: crypto.randomUUID(), at, characterId: character.id,
       targetId: md.id, targetType: 'md', source: 'auto',
     });
     recorded.push(md);
@@ -142,38 +132,40 @@ export function registerMdSightings(frame: MdNameResultMessage): RegisterResult 
   }
   if (newCharacter || added.length) storage.savePrints(prints);
   if (newCharacter || added.length || recorded.length || visibilityChanged) storage.saveData(data);
-  return { added, known, recorded };
-}
-
-export function renameMd(id: string, name: string): void {
-  const data = storage.loadData();
-  const md = data.mds.find((m) => m.id === id);
-  if (!md) return;
-  md.name = name;
-  storage.saveData(data);
+  return { characterAdded: newCharacter, added, known, recorded };
 }
 
 export function deleteMd(id: string): void {
   const data = storage.loadData();
   const prints = storage.loadPrints();
-  const md = data.mds.find((m) => m.id === id);
-  if (!md) return;
+  const group = groupMds(data.mds, prints.mdPrints).find((g) => g.ids.has(id));
+  if (!group) return;
 
-  data.mds = data.mds.filter((m) => m.id !== id);
-  prints.mdPrints = prints.mdPrints.filter((p) => p.id !== md.printId);
+  data.mds = data.mds.filter((m) => !group.ids.has(m.id));
+  const removed = new Set(group.prints.map((p) => p.entry.id));
+  for (const md of data.mds) if (md.printId) removed.delete(md.printId);
+  prints.mdPrints = prints.mdPrints.filter((p) => !removed.has(p.id));
   storage.saveData(data);
   storage.savePrints(prints);
 }
 
-export function setMdCooldown(id: string, resetCount: number, minimumHours: number): void {
+export function saveMdSettings(id: string, name: string, resetCount: number, minimumHours: number): void {
   if (!Number.isSafeInteger(resetCount) || resetCount < 1 ||
       !Number.isFinite(minimumHours) || minimumHours < 0) return;
   const data = storage.loadData();
-  const md = data.mds.find((m) => m.id === id);
-  if (!md) return;
-  if (!Number.isFinite(new Date(nextEntryAt({ ...md, resetCount, minimumHours }, Date.now())).getTime())) return;
-  md.resetCount = resetCount;
-  md.minimumHours = minimumHours;
+  const groups = groupMds(data.mds, storage.loadPrints().mdPrints);
+  const edited = groups.find((g) => g.ids.has(id));
+  if (!edited) return;
+  if (!Number.isFinite(new Date(nextEntryAt({ ...edited.md, resetCount, minimumHours }, Date.now())).getTime())) return;
+  const key = mdNameKey(name);
+  for (const group of groups) {
+    if (group !== edited && (!key || key !== mdNameKey(group.md.name))) continue;
+    for (const md of data.mds.filter((m) => group.ids.has(m.id))) {
+      md.name = name.trim();
+      md.resetCount = resetCount;
+      md.minimumHours = minimumHours;
+    }
+  }
   storage.saveData(data);
 }
 
@@ -197,18 +189,17 @@ export interface MdListItem {
   rows: CharacterRow[];
 }
 
-export function loadMdList(): MdListItem[] {
+export function loadMdOverview() {
   const data = storage.loadData();
   const prints = storage.loadPrints();
-
-  return data.mds.map((md) => {
+  const characters = data.characters.map(({ id, name, printId }) => ({
+    id, name, thumbnail: prints.characterPrints.find((p) => p.id === printId)?.thumbnail,
+  }));
+  const items: MdListItem[] = groupMds(data.mds, prints.mdPrints).map(({ md, ids, prints: groupPrints }) => {
     const rows = new Map<string, CharacterRow>();
-    for (const c of data.characters) {
-      rows.set(c.id, { id: c.id, name: c.name,
-        thumbnail: prints.characterPrints.find((p) => p.id === c.printId)?.thumbnail });
-    }
+    for (const c of characters) rows.set(c.id, { ...c });
     for (const record of data.records) {
-      if (record.targetType !== 'md' || record.targetId !== md.id) continue;
+      if (record.targetType !== 'md' || !ids.has(record.targetId)) continue;
       const row = rows.get(record.characterId) ?? { id: record.characterId, name: 'キャラ不明（過去の記録）' };
       if (!row.record || row.record.at <= record.at) {
         row.record = record;
@@ -218,8 +209,9 @@ export function loadMdList(): MdListItem[] {
     }
     return {
       md,
-      print: prints.mdPrints.find((p) => p.id === md.printId),
+      print: (groupPrints.find((p) => p.entry.thumbnail) ?? groupPrints[0])?.entry,
       rows: [...rows.values()],
     };
   });
+  return { characters, items };
 }

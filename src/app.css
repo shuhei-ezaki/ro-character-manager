@@ -1,7 +1,40 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
+  --base: #0a0d10;
+  --panel: #14191e;
+  --raised: #1c2329;
+  --line: #30393e;
+  --ink: #e3e8ec;
+  --soft: #a4b0b8;
+  --accent: #c6f877;
+  --ready: #ade8ad;
+  --wait: #edb190;
+  --error: #ffaaa3;
+  --numbers: "IBM Plex Mono", Consolas, monospace;
+  background: var(--base);
+  color: var(--ink);
+  font: 15px/1.5 system-ui, sans-serif;
+  accent-color: var(--accent);
 }
 
-body {
-  margin: 0;
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+h1, h2, h3, p, dl, dd { margin: 0; }
+h2 { font-size: 1.35rem; line-height: 1.35; }
+button, input, select { font: inherit; }
+button, input:not([type=radio]):not([type=checkbox]), select {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: .45rem .8rem;
 }
+input:not([type=radio]):not([type=checkbox]), select { background: var(--base); }
+button { cursor: pointer; }
+button:hover:not(:disabled) { background-color: var(--raised); }
+button.primary { color: #101608; background: var(--accent); border-color: var(--accent); font-weight: 650; }
+button.primary:hover:not(:disabled) { background: #d5ff94; }
+button.danger { color: var(--error); }
+button:disabled, fieldset:disabled { opacity: .65; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::selection { color: var(--base); background: var(--accent); }

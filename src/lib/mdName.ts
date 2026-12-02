@@ -28,9 +28,21 @@ const MAX_TEXT_GAP = 12;
  */
 const PREFIX_LEFT_MARGIN = 4;
 
+// 入場者名を囲む半角括弧の字形。数字や名前中の細い文字とは区別する。
+function actorParen(close: boolean): TextTemplate {
+  const strokes = [2, 1, 1, 0, 0, 0, 0, 0, 1, 1, 2];
+  const bits = new Uint8Array(strokes.length * 3);
+  strokes.forEach((x, y) => { bits[y * 3 + (close ? 2 - x : x)] = 1; });
+  return { id: close ? ')' : '(', label: close ? ')' : '(', width: 3, height: strokes.length, bits };
+}
+const OPEN_ACTOR = actorParen(false);
+const CLOSE_ACTOR = actorParen(true);
+
 export interface MdNameCandidate {
   /** MD名部分の範囲(余白を切り詰めたあと、フレーム座標) */
   rect: Rect;
+  /** 折り返した名前を画面上の複数の領域から再構成する場合。 */
+  parts?: Rect[];
   fingerprint: TextFingerprint;
   /** 前後の固定文言の一致率のうち低い方 */
   score: number;
@@ -43,6 +55,8 @@ export interface MdNameCandidate {
 }
 
 export interface FindMdNamesOptions {
+  /** 背景を除いた入場ログの文字だけのマスクで、MD名・後置文言の折り返しも探す。 */
+  wrapped?: boolean;
   threshold?: number;
   /** MD名の最大幅(これを超えて離れた位置のサフィックスは別の行とみなす) */
   maxNameWidth?: number;
@@ -64,10 +78,10 @@ export function findMdNames(
   const maxLineWidth = options.maxLineWidth ?? 600;
 
   const prefixHits = findTextMatches(binary, prefix, { threshold });
-  const prefixRows = new Set(prefixHits.map((h) => h.y));
   const results: MdNameCandidate[] = [];
 
   for (const prefixHit of prefixHits) {
+    const prefixRows = new Set(prefixHits.filter((h) => Math.abs(h.x - prefixHit.x) <= 2).map((h) => h.y));
     const nameLeft = prefixHit.x + prefix.width;
     const suffixHit = findSuffixOnSameRow(
       binary,
@@ -78,7 +92,17 @@ export function findMdNames(
       rowTolerance,
       threshold,
     );
-    if (!suffixHit) continue;
+    const search: ActorSearch = {
+      lineLeft: prefixHit.x, rowY: prefixHit.y, rowHeight: prefix.height, tailStart: nameLeft,
+      maxLineWidth, prefixRows,
+    };
+    if (!suffixHit) {
+      if (options.wrapped) {
+        const candidate = wrappedName(binary, search, suffix, maxNameWidth, threshold, prefixHit.score);
+        if (candidate) results.push(candidate);
+      }
+      continue;
+    }
 
     const region: Rect = {
       x: nameLeft,
@@ -97,14 +121,7 @@ export function findMdNames(
       fingerprint,
       score: Math.min(prefixHit.score, suffixHit.score),
       actor:
-        findActorName(binary, {
-          lineLeft: prefixHit.x,
-          tailStart: suffixHit.x + suffix.width,
-          rowY: suffixHit.y,
-          rowHeight: prefix.height,
-          maxLineWidth,
-          prefixRows,
-        }) ?? undefined,
+        findActorName(binary, { ...search, tailStart: suffixHit.x + suffix.width, rowY: suffixHit.y }) ?? undefined,
     });
   }
 
@@ -170,7 +187,7 @@ interface TailSegment {
  * 固定文言より後ろの本文を、折り返しをたどって集める。
  * チャット欄は幅が狭いため、1件の入場メッセージが2〜3行にまたがることがある。
  */
-function collectTailSegments(binary: BinaryMap, search: ActorSearch): TailSegment[] {
+function collectTailSegments(binary: BinaryMap, search: ActorSearch, stopAtClosingParen = true): TailSegment[] {
   const { lineLeft, tailStart, rowY, rowHeight, maxLineWidth, prefixRows } = search;
   const segments: TailSegment[] = [];
 
@@ -181,13 +198,14 @@ function collectTailSegments(binary: BinaryMap, search: ActorSearch): TailSegmen
     const runs = columnRuns(binary, {
       x: rowStart,
       y: row,
-      width: Math.min(maxLineWidth, binary.width - rowStart),
+      width: Math.min(lineLeft + maxLineWidth, binary.width) - rowStart,
       height: rowHeight,
     });
 
     const textEnd = findTextEnd(runs, rowStart);
     if (textEnd !== null) {
       segments.push({ x: rowStart, y: row, width: textEnd - rowStart + 1 });
+      if (stopAtClosingParen && parenAt(binary, textEnd - CLOSE_ACTOR.width + 1, row, rowHeight, CLOSE_ACTOR)) break;
     }
 
     const nextRow = row + CHAT_LINE_HEIGHT;
@@ -199,6 +217,42 @@ function collectTailSegments(binary: BinaryMap, search: ActorSearch): TailSegmen
   }
 
   return segments;
+}
+
+function wrappedName(
+  binary: BinaryMap, search: ActorSearch, suffix: TextTemplate,
+  maxNameWidth: number, threshold: number, prefixScore: number,
+): MdNameCandidate | null {
+  const segments = collectTailSegments(binary, search, false);
+  if (!segments.some((s) => s.y > search.rowY)) return null;
+  // 後置文のテンプレートには末尾の余白も含まれる。行末の文字で打ち切った分を戻す。
+  const last = segments[segments.length - 1];
+  last.width = Math.min(last.width + MAX_TEXT_GAP, binary.width - last.x);
+  const line = stitchSegments(binary, segments, search.rowHeight);
+  const hit = findSuffixOnSameRow(line, suffix, 0, 0, maxNameWidth, 0, threshold);
+  if (!hit || hit.x === 0) return null;
+  const fingerprint = fingerprintRegion(line, { x: 0, y: 0, width: hit.x, height: line.height }, false);
+  if (!fingerprint) return null;
+  let offset = 0;
+  const parts: Rect[] = [];
+  for (const segment of segments) {
+    const width = Math.min(segment.width, hit.x - offset);
+    if (width > 0) parts.push({ ...segment, width, height: line.height });
+    const tail = hit.x + suffix.width - offset;
+    if (tail > 0 && tail <= segment.width && parts.length > 0) {
+      const actor = findActorName(binary, { ...search, rowY: segment.y, tailStart: segment.x + tail });
+      return { rect: parts[0], parts, fingerprint, score: Math.min(prefixScore, hit.score), actor: actor ?? undefined };
+    }
+    offset += segment.width + 1;
+  }
+  return null;
+}
+
+function parenAt(binary: BinaryMap, x: number, row: number, height: number, template: TextTemplate): boolean {
+  for (let y = row; y <= row + height - template.height; y++) {
+    if (textScoreAt(binary, x, y, template) === 1) return true;
+  }
+  return false;
 }
 
 /** 大きく空いた所で打ち切り、本文の終わりの列を返す。文字が無ければ null。 */
@@ -256,6 +310,17 @@ function findActorName(binary: BinaryMap, search: ActorSearch): { fingerprint: T
 
   const line = stitchSegments(binary, segments, search.rowHeight);
   if (line.width === 0) return null;
+
+  // 閉じ括弧が読めた行で完結する。名前内のピリオドや細字を開き括弧と取り違えない。
+  const closeX = line.width - CLOSE_ACTOR.width;
+  if (parenAt(line, closeX, 0, line.height, CLOSE_ACTOR)) {
+    for (let x = 0; x + OPEN_ACTOR.width < closeX; x++) {
+      if (!parenAt(line, x, 0, line.height, OPEN_ACTOR)) continue;
+      const start = x + OPEN_ACTOR.width;
+      const fingerprint = fingerprintRegion(line, { x: start, y: 0, width: closeX - start, height: line.height });
+      return fingerprint ? { fingerprint } : null;
+    }
+  }
 
   const runs = columnRuns(line, { x: 0, y: 0, width: line.width, height: line.height });
   if (runs.length < 3) return null;

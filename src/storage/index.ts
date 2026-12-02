@@ -42,6 +42,8 @@ export interface CtData {
 }
 
 export interface PrintEntry {
+  /** MD入場行の文字色から取り出した、背景を含まない名前のキー。 */
+  textKey?: string;
   id: string;
   /** ビット列指紋をBase64化したもの */
   bits: string;

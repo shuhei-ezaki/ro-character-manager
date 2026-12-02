@@ -18,9 +18,11 @@ import {
 } from '../lib/anchorMatch';
 import { adaptiveBinarize, CHAT_TEXT_BINARIZE } from '../lib/binary';
 import { extractCharacterName } from '../lib/charName';
+import { entryTextMask, mdTextKey } from '../lib/mdTextKey';
+import { fingerprintRegion } from '../lib/textMask';
 import { fingerprintSimilarity } from '../lib/fingerprintMatch';
 import { diffRatio, toGrayscale, type GrayFrame } from '../lib/frameDiff';
-import { findMdNames } from '../lib/mdName';
+import { findMdNames, type MdNameCandidate } from '../lib/mdName';
 import type { FoundAnchor, MdNameResultMessage, MdNameSighting, WorkerInMessage, WorkerOutMessage } from './protocol';
 
 const DIFF_DOWNSCALE = 8;
@@ -108,20 +110,29 @@ function detectMdNames(full: GrayFrame, imageData: ImageData, at: number, anchor
   const gear = anchors.find((a) => a.id === 'toolbar-gear');
   const currentName = gear ? extractCharacterName(full, gear) : null;
 
-  const sightings: MdNameSighting[] = findMdNames(binary, mdEnterPrefix, mdEnterSuffix).map((c) => {
+  const ink = entryTextMask(imageData);
+  const colorLines = findMdNames(ink, mdEnterPrefix, mdEnterSuffix, { wrapped: true });
+  const otherLines = findMdNames(binary, mdEnterPrefix, mdEnterSuffix).filter((line) =>
+    !colorLines.some((c) => Math.abs(line.rect.x - c.rect.x) <= 2 && Math.abs(line.rect.y - c.rect.y) <= 2));
+  const lines = [...colorLines, ...otherLines];
+  const sightings: MdNameSighting[] = lines.map((c) => {
+    const thumbnail = cropMdName(imageData, c);
+    // MDの保存形式は従来と揃え、入場者名の照合には背景を除いた文字を使う。
+    const fingerprint = c.parts ? c.fingerprint : fingerprintRegion(binary, c.rect, false) ?? c.fingerprint;
     const similarity =
       currentName && c.actor ? fingerprintSimilarity(currentName, c.actor.fingerprint) : null;
 
     return {
       isSelf: similarity !== null && similarity >= SELF_MATCH_THRESHOLD,
       selfScore: similarity,
-      width: c.fingerprint.width,
-      height: c.fingerprint.height,
-      bits: c.fingerprint.bits,
+      width: fingerprint.width,
+      height: fingerprint.height,
+      bits: fingerprint.bits,
       x: c.rect.x,
       y: c.rect.y,
       score: c.score,
-      thumbnail: cropRgba(imageData, c.rect.x, c.rect.y, c.rect.width, c.rect.height),
+      textKey: mdTextKey(thumbnail),
+      thumbnail,
     };
   });
 
@@ -129,6 +140,22 @@ function detectMdNames(full: GrayFrame, imageData: ImageData, at: number, anchor
   const currentCharacter = rect ? cropRgba(imageData, rect.x, rect.y, rect.width, rect.height) : null;
 
   return { type: 'md-name-result', at, sightings, currentCharacter, characterPrint: currentName };
+}
+
+function cropMdName(source: ImageData, candidate: MdNameCandidate): MdNameSighting['thumbnail'] {
+  const { rect, parts, fingerprint } = candidate;
+  if (!parts) return cropRgba(source, rect.x, rect.y, rect.width, rect.height);
+  const { width, height } = fingerprint;
+  const data = new Uint8ClampedArray(width * height * 4);
+  let offset = 0;
+  for (const part of parts) {
+    for (let y = 0; y < height; y++) {
+      const start = ((part.y + y) * source.width + part.x) * 4;
+      data.set(source.data.subarray(start, start + part.width * 4), (y * width + offset) * 4);
+    }
+    offset += part.width + 1;
+  }
+  return { width, height, data };
 }
 
 /** 一覧に表示するための切り抜き(元の色のまま)。 */

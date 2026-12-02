@@ -50,6 +50,7 @@ export interface AnchorResultMessage {
 }
 
 export interface MdNameSighting {
+  textKey?: string;
   /** 行末の括弧内のキャラ名が、いまのキャラと一致したか */
   isSelf: boolean;
   /** 一致度(0〜1)。キャラ名が取れなかった場合は null */

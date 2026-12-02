@@ -1,20 +1,29 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { cancelEntry, deleteMd, loadMdList, renameMd, setMdCooldown, type MdListItem } from '../mdRegistry';
+  import { cancelEntry, deleteMd, loadMdOverview, saveMdSettings, type MdListItem } from '../mdRegistry';
+  import { createSampleMdList } from '../sampleMdList';
 
   type Character = MdListItem['rows'][number];
   type MatrixRow = Pick<Character, 'id' | 'name' | 'thumbnail'> & { cells: Map<string, Character> };
   type Selection = { mdId: string; characterId?: string; recordId?: string };
 
-  let items = $state(loadMdList());
+  let saved = $state(loadMdOverview());
+  let sampleOverride = $state<boolean>();
+  const showingSample = $derived(sampleOverride ?? (saved.items.length === 0 && saved.characters.length === 0));
+  const items = $derived(showingSample ? createSampleMdList(Date.now()) : saved.items);
   let now = $state(Date.now());
   let dialog: HTMLDialogElement;
   let selection = $state<Selection>();
   const columns = $derived(items.map(({ md, print }, i) => ({
-    md, thumbnail: print?.thumbnail, label: md.name || `MD ${i + 1}`,
+    md, thumbnail: md.name ? undefined : print?.thumbnail, label: md.name || `未識別MD ${i + 1}`,
   })));
   const people = $derived.by(() => {
     const rows = new Map<string, MatrixRow>();
+    if (!showingSample) {
+      for (const character of saved.characters) {
+        rows.set(character.id, { ...character, cells: new Map() });
+      }
+    }
     for (const { md, rows: characters } of items) {
       for (const character of characters) {
         let row = rows.get(character.id);
@@ -59,7 +68,9 @@
   });
 
   export function refresh(): void {
-    items = loadMdList();
+    const previousMode = showingSample;
+    saved = loadMdOverview();
+    if (previousMode !== showingSample && dialog?.open) dialog.close();
     now = Date.now();
   }
 
@@ -72,8 +83,7 @@
   function saveMd(event: SubmitEvent, mdId: string): void {
     event.preventDefault();
     const form = new FormData(event.currentTarget as HTMLFormElement);
-    renameMd(mdId, String(form.get('name')).trim());
-    setMdCooldown(mdId, Number(form.get('resetCount')), Number(form.get('minimumHours')));
+    saveMdSettings(mdId, String(form.get('name')), Number(form.get('resetCount')), Number(form.get('minimumHours')));
     refresh();
     dialog.close();
   }
@@ -81,31 +91,37 @@
 
 <div class="list">
   <header class="heading">
-    <div><h2>MD進捗</h2><p>{people.length} キャラ <span> / </span> {columns.length} ダンジョン</p></div>
-    <button class="reload" type="button" onclick={refresh}>再読み込み</button>
+    <div><h2>MD進捗</h2><p>{showingSample ? 'サンプル · ' : ''}{people.length} キャラ <span> / </span> {columns.length} ダンジョン</p></div>
+    <div class="actions">
+      <label class="sample-switch"><input type="checkbox" checked={showingSample}
+        onchange={(e) => { sampleOverride = e.currentTarget.checked; now = Date.now(); }} /> サンプル表示</label>
+      {#if !showingSample}<button class="reload" type="button" onclick={refresh}>再読み込み</button>{/if}
+    </div>
   </header>
 
   {#if columns.length}
     <div class="key">
-      <span><b class="green">✓</b> 入場可</span>
-      <span><b class="red">×</b> 待機中</span>
+      <span><b class="available-mark">✓</b> 入場可</span>
+      <span><b class="waiting-mark">×</b> 待機中</span>
       <span><b>—</b> 未記録</span>
       <span class="timezone">表示時刻は日本時間</span>
     </div>
+  {/if}
+  {#if columns.length || people.length}
     <div class="table-wrap" role="region" aria-label="キャラ別のダンジョン入場一覧">
       <table aria-label="MD進捗">
         <thead><tr>
           <th scope="col" class="corner">キャラクター</th>
           {#each columns as col (col.md.id)}
             <th scope="col">
+              {#if showingSample}
+                <span class="column">{col.label}</span>
+              {:else}
               <button class="column" type="button" aria-label={col.label + 'の設定'}
                 onclick={() => openDetail({ mdId: col.md.id })}>
-                {#if !col.md.name && col.thumbnail}
-                  <img src={col.thumbnail} alt={col.label + 'のゲーム内の名前'} />
-                {:else}
-                  {col.label}
-                {/if}
+                {col.label}
               </button>
+              {/if}
             </th>
           {/each}
         </tr></thead>
@@ -125,7 +141,7 @@
                   <td class={ready ? 'ready' : 'waiting'}>
                     <button class="cell" type="button" aria-label={person.name + '・' + col.label + '・' + status + '。入場記録を表示'}
                       onclick={() => openDetail({ mdId: col.md.id, characterId: person.id, recordId: record.id })}>
-                      <strong aria-hidden="true">{ready ? '✓' : '×'}</strong>
+                      <strong><span aria-hidden="true">{ready ? '✓' : '×'}</span> {status}</strong>
                       <time datetime={new Date(cell.nextAt).toISOString()} title={'次回入場 ' + dateTime.format(cell.nextAt)}>{shortTime.format(cell.nextAt)}</time>
                     </button>
                   </td>
@@ -138,15 +154,16 @@
         </tbody>
       </table>
     </div>
-    {#if !people.length}<p class="empty">自キャラの入場を検出すると、ここにキャラが追加されます。</p>{/if}
-  {:else}
+    {#if !people.length}<p class="empty">基本情報の名前欄を検出すると、ここにキャラが追加されます。</p>{/if}
+  {/if}
+  {#if !columns.length}
     <p class="empty">まだダンジョンが登録されていません。監視中に入場メッセージを検出すると、ここに追加されます。</p>
   {/if}
 </div>
 
 <dialog bind:this={dialog} onclose={() => selection = undefined} aria-labelledby="detail-title">
   <header class="dialog-head">
-    <h2 id="detail-title">{selection?.recordId ? '入場記録' : 'ダンジョン設定'}</h2>
+    <h2 id="detail-title">{selection?.recordId ? (showingSample ? 'サンプルの入場記録' : '入場記録') : 'ダンジョン設定'}</h2>
     <button type="button" onclick={() => dialog.close()}>閉じる</button>
   </header>
   {#if selectedMd}
@@ -159,7 +176,9 @@
           <dt>最終入場</dt><dd>{dateTime.format(record.at)} JST</dd>
           <dt>次回入場</dt><dd>{dateTime.format(selectedCell.nextAt)} JST</dd>
         </dl>
-        <button class="danger" type="button" onclick={() => { cancelEntry(record.id); refresh(); dialog.close(); }}>この入場を取り消す</button>
+        {#if !showingSample}
+          <button class="danger" type="button" onclick={() => { cancelEntry(record.id); refresh(); dialog.close(); }}>この入場を取り消す</button>
+        {/if}
       {:else}
         <p>この入場記録は更新されました。</p>
       {/if}
@@ -171,7 +190,7 @@
         <label>入場からの最低時間（時間）<input name="minimumHours" type="number" min="0" step="any" required value={selectedMd.md.minimumHours ?? 0} /></label>
         <p>記録するタイミング　{ { enter: '入場時', clear: 'クリア時', leave: '退出時' }[selectedMd.md.recordOn] }</p>
         <div class="actions">
-          <button type="submit">設定を保存</button>
+          <button type="submit" class="primary">設定を保存</button>
           <button class="danger" type="button" onclick={() => { deleteMd(selectedMd!.md.id); refresh(); dialog.close(); }}>MDを削除</button>
         </div>
       </form>
@@ -180,53 +199,44 @@
 </dialog>
 
 <style>
-  .list, dialog { color-scheme: dark; color: #eeecfa; font-family: inherit; }
   .list { min-width: 0; }
-  .heading, .dialog-head, .actions { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-  h2, p, dl, dd { margin: 0; }
-  h2 { font-size: 1.2rem; }
-  .heading p, .key { color: #b8b3cb; font-size: .8rem; }
+  .heading, .dialog-head, .actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; }
+  .heading p, .key, .corner, dialog dt, dialog form p { color: var(--soft); font-size: .82rem; }
   .heading p { margin-top: .3rem; }
-  .heading p span { color: #736d8c; padding: 0 .3rem; }
-  button { font: inherit; cursor: pointer; }
-  .reload, dialog button { padding: .4rem .8rem; border: 1px solid #49425f; border-radius: .35rem; background: #272338; color: #ece8fc; font-size: .85rem; }
-  button:focus-visible { outline: 2px solid #bdabff; outline-offset: -2px; }
+  .heading p span { padding: 0 .3rem; }
+  .sample-switch { display: inline-flex; align-items: center; gap: .35rem; font-size: .9rem; cursor: pointer; }
   .key { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; margin: 1rem 0 .6rem; }
   .key b { margin-right: .2rem; }
   .timezone { margin-left: auto; }
-  .green, .ready strong { color: #6ae2a0; }
-  .red, .waiting strong { color: #ff8989; }
-  .table-wrap { overflow: auto; max-height: 70vh; border: 1px solid #484258; }
+  .available-mark, .ready strong { color: var(--ready); }
+  .waiting-mark, .waiting strong { color: var(--wait); }
+  .table-wrap { overflow: auto; max-height: 70vh; border: 1px solid var(--line); }
   table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .85rem; text-align: center; }
-  th, td { border-right: 1px solid #413b53; border-bottom: 1px solid #413b53; padding: 0; }
+  th, td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0; }
   tr > :last-child { border-right: 0; }
   tbody tr:last-child > * { border-bottom: 0; }
-  thead th { position: sticky; top: 0; z-index: 2; background: #262337; }
-  .person, .corner { position: sticky; left: 0; text-align: left; color: #eeeafa; padding: .65rem .85rem; min-width: 7rem; max-width: 12rem; overflow-wrap: anywhere; }
-  .corner { z-index: 3; font-size: .76rem; color: #c2bcd7; }
-  .person { z-index: 1; background: #232032; }
+  thead th { position: sticky; top: 0; z-index: 2; background: var(--panel); }
+  .person, .corner { position: sticky; left: 0; text-align: left; padding: .55rem .8rem; min-width: 7rem; max-width: 12rem; overflow-wrap: anywhere; }
+  .corner { z-index: 3; }
+  .person { z-index: 1; background: var(--panel); }
   img { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
   .person img, dd img { margin-top: .25rem; }
-  .column, .cell { background: transparent; border: 0; color: inherit; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  .column { min-width: 6.5rem; min-height: 3rem; padding: .45rem .6rem; overflow-wrap: anywhere; font-weight: 650; }
-  .column img { max-width: 15rem; }
-  .cell { min-height: 3.5rem; gap: .15rem; padding: .3rem; }
-  .cell:hover, .column:hover { background: #ffffff0d; }
-  .cell strong { font-size: 1.3rem; line-height: 1; }
-  .cell time { color: #c3bfce; font-size: .71rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .ready { background: #152922; }
-  .waiting { background: #322024; }
-  .empty-cell { color: #807a94; background: #15131f; height: 3.5rem; }
-  .empty { padding: 1.5rem 1rem; background: #211e2d; margin-top: .8rem; }
+  .column, .cell { width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: transparent; border: 0; border-radius: 0; }
+  .column { min-width: 6.5rem; min-height: 2.6rem; padding: .4rem .6rem; overflow-wrap: anywhere; font-weight: 650; }
+  .cell { min-height: 2.8rem; gap: .1rem; padding: .25rem; }
+  .cell strong { font-weight: 550; font-size: .85rem; }
+  .cell time { color: var(--soft); font: .76rem/1.3 var(--numbers); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .cell:focus-visible, .column:focus-visible { outline-offset: -2px; }
+  .empty-cell { color: var(--soft); height: 2.8rem; }
+  .empty { padding: 1.25rem; background: var(--panel); border: 1px solid var(--line); margin-top: 1rem; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  dialog { background: #211e2e; border: 1px solid #57506a; border-radius: .6rem; padding: 1.25rem; width: min(25rem, 85vw); box-sizing: border-box; }
-  dialog::backdrop { background: #070610b8; }
-  .dialog-head { margin-bottom: 1.1rem; }
+  dialog { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-top: 2px solid var(--accent); border-radius: 4px; padding: 1.25rem; width: min(27rem, calc(100% - 2rem)); }
+  dialog::backdrop { background: #05070bd6; }
+  .dialog-head { margin-bottom: 1.2rem; }
   dialog form { display: grid; gap: .85rem; margin-top: 1rem; }
   dialog label { display: grid; gap: .3rem; font-size: .87rem; }
-  dialog input { background: #14121e; color: #eee; border: 1px solid #57506a; border-radius: .25rem; padding: .45rem; font: inherit; }
-  dialog dl { display: grid; grid-template-columns: auto 1fr; gap: .8rem 1.2rem; margin-bottom: 1.2rem; font-size: .9rem; }
-  dialog dt, dialog form p { color: #c0b9d1; font-size: .82rem; }
-  .danger { color: #ffadad; }
+  dialog input { width: 100%; }
+  dialog dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .85rem 1rem; margin-bottom: 1.2rem; font-size: .92rem; font-variant-numeric: tabular-nums; }
+  dialog dd { overflow-wrap: anywhere; }
   @media (max-width: 550px) { .timezone { margin-left: 0; } .person, .corner { min-width: 5rem; max-width: 8rem; } }
 </style>
