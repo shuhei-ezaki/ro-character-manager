@@ -10,9 +10,11 @@
   import type { CaptureSession } from '../capture/types';
   import type { FoundAnchor, WorkerOutMessage } from '../worker/protocol';
   import { storage } from '../storage';
-  import { registerMdSightings, resetMdDetection } from '../mdRegistry';
+  import { registerMdSightings, resetMdDetection, type MdOverview } from '../mdRegistry';
 
-  let { onListChanged, monitoring = $bindable(false) }: { onListChanged?: () => void; monitoring?: boolean } = $props();
+  let { characters, onListChanged, monitoring = $bindable(false) }: {
+    characters: MdOverview['characters']; onListChanged?: () => void; monitoring?: boolean;
+  } = $props();
 
   const NATIVE_URL_STORAGE_KEY = 'ct.nativeCaptureUrl';
 
@@ -45,6 +47,8 @@
   let selfSightings = $state(0);
   let bestSelfScore = $state<number | null>(null);
   let characterCanvas: HTMLCanvasElement | undefined = $state();
+  let characterId = $state<string>();
+  const currentCharacter = $derived(characters.find((c) => c.id === characterId));
 
   function drawCurrentCharacter(
     crop: { width: number; height: number; data: Uint8ClampedArray } | null,
@@ -129,7 +133,8 @@
         drawCurrentCharacter(msg.currentCharacter);
 
         const result = registerMdSightings(msg);
-        if (result.characterAdded || result.added.length > 0 || result.recorded.length > 0) {
+        characterId = result.characterId;
+        if (result.characterAdded || result.imageAdded || result.exited || result.added.length > 0 || result.recorded.length > 0) {
           mdAddedCount += result.added.length;
           mdRecordedCount += result.recorded.length;
           onListChanged?.();
@@ -195,6 +200,7 @@
 
   function stop(): void {
     monitoring = false;
+    characterId = undefined;
     drawCurrentCharacter(null);
     if (timer !== null) {
       clearInterval(timer);
@@ -255,8 +261,11 @@
   <dl class="summary">
     <div><dt>取り込み対象</dt><dd>{captureSource === 'native' ? nativeStatus?.selectedTitle || '未選択' : 'ブラウザの画面共有'}</dd></div>
     <div><dt>いまのキャラ</dt><dd>
-      <canvas bind:this={characterCanvas} width="0" height="0" class="character" aria-label="検出したキャラ名"></canvas>
-      <span class="no-character">未検出</span>
+      {#if currentCharacter?.nameRegistered}{currentCharacter.name}{/if}
+      <span hidden={currentCharacter?.nameRegistered}>
+        <canvas bind:this={characterCanvas} width="0" height="0" class="character" aria-label="検出したキャラ名"></canvas>
+        <span class="no-character">未検出</span>
+      </span>
     </dd></div>
     <div><dt>読み取り間隔</dt><dd><span class="number">{intervalMs / 1000}</span> 秒</dd></div>
     <div><dt>最終取得</dt><dd class="number">{lastCheckedAt ? new Date(lastCheckedAt).toLocaleTimeString('ja-JP', { hour12: false }) : '—'}</dd></div>

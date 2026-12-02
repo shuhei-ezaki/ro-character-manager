@@ -3,11 +3,22 @@
 export interface CharacterEntry {
   id: string;
   name: string;
+  nameRegistered?: boolean;
   jobName?: string;
+  account?: string;
+  memo?: string;
   printId: string;
   jobPrintId?: string;
   /** チャットに残っている入場行。取り消し後も同じ行を再記録しない。 */
   visibleMdIds?: string[];
+  /** 自キャラが最後に入場し、まだ退出を確認していない記録。 */
+  activeMd?: { recordId: string; entranceScene?: string; sawInterior?: boolean };
+}
+
+export interface AccountLimit {
+  period: 'daily' | 'weekly' | 'threeDays';
+  count: number;
+  minimumHours?: number;
 }
 
 export interface MdEntry {
@@ -15,6 +26,10 @@ export interface MdEntry {
   name: string;
   printId?: string;
   recordOn: 'enter' | 'clear' | 'leave';
+  catalogName?: string;
+  resetMode?: 'daily' | 'weekly' | 'threeDays' | 'none';
+  accountLimit?: AccountLimit | null;
+  hasEntered?: boolean;
   resetCount?: number;
   minimumHours?: number;
 }
@@ -28,6 +43,7 @@ export interface QuestEntry {
 export interface RecordEntry {
   id: string;
   at: number;
+  exit?: { at: number; source: 'scene' | 'manual' };
   characterId: string;
   targetId: string;
   targetType: 'md' | 'quest';
@@ -39,6 +55,9 @@ export interface CtData {
   mds: MdEntry[];
   quests: QuestEntry[];
   records: RecordEntry[];
+  archivedCharacters?: Record<string, string>;
+  archivedAccounts?: Record<string, string>;
+  archivedMds?: Record<string, { name: string; thumbnail?: string }>;
 }
 
 export interface PrintEntry {

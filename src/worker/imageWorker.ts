@@ -19,6 +19,7 @@ import {
 import { adaptiveBinarize, CHAT_TEXT_BINARIZE } from '../lib/binary';
 import { extractCharacterName } from '../lib/charName';
 import { entryTextMask, mdTextKey } from '../lib/mdTextKey';
+import { mapScene } from '../lib/mapScene';
 import { fingerprintRegion } from '../lib/textMask';
 import { fingerprintSimilarity } from '../lib/fingerprintMatch';
 import { diffRatio, toGrayscale, type GrayFrame } from '../lib/frameDiff';
@@ -86,10 +87,7 @@ function handleFrame(bitmap: ImageBitmap, at: number): void {
   // 名前やチャット1行だけの変化も判定対象。完全に同じ画面は前回の検出結果で2回目の確認を行う。
   if (lastFull?.width === width && lastFull.height === height &&
       full.data.every((value, i) => value === lastFull!.data[i])) {
-    if (lastDetection) {
-      post({ ...lastDetection, at });
-      lastDetection = null;
-    }
+    if (lastDetection) post({ ...lastDetection, at });
     return;
   }
   lastFull = full;
@@ -139,7 +137,8 @@ function detectMdNames(full: GrayFrame, imageData: ImageData, at: number, anchor
   const rect = currentName?.rect;
   const currentCharacter = rect ? cropRgba(imageData, rect.x, rect.y, rect.width, rect.height) : null;
 
-  return { type: 'md-name-result', at, sightings, currentCharacter, characterPrint: currentName };
+  return { type: 'md-name-result', at, sightings, currentCharacter, characterPrint: currentName,
+    scene: currentName ? mapScene(imageData) : undefined };
 }
 
 function cropMdName(source: ImageData, candidate: MdNameCandidate): MdNameSighting['thumbnail'] {

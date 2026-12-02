@@ -1,24 +1,28 @@
 <script lang="ts">
   import { prepareMdThumbnails } from './lib/mdTextKey';
   import { storage } from './storage';
+  import { loadMdOverview, type MdOverview } from './mdRegistry';
   import ListTab from './tabs/ListTab.svelte';
   import MonitorTab from './tabs/MonitorTab.svelte';
-  import PlaceholderTab from './tabs/PlaceholderTab.svelte';
+  import HistoryTab from './tabs/HistoryTab.svelte';
+  import SettingsTab from './tabs/SettingsTab.svelte';
+  import GuideTab from './tabs/GuideTab.svelte';
 
-  type TabId = 'list' | 'monitor' | 'review' | 'history' | 'settings';
+  type TabId = 'list' | 'monitor' | 'history' | 'settings' | 'guide';
 
   const tabs: { id: TabId; label: string }[] = [
     { id: 'list', label: '一覧' },
     { id: 'monitor', label: '監視' },
-    { id: 'review', label: '確認待ち' },
     { id: 'history', label: '履歴' },
     { id: 'settings', label: '設定' },
+    { id: 'guide', label: '使い方' },
   ];
 
   let active = $state<TabId>('monitor');
   let monitoring = $state(false);
-  let listTab = $state<ListTab>();
-  const initialMdImages = prepareMdThumbnails(storage.loadPrints().mdPrints);
+  let overview = $state.raw<MdOverview>();
+  function refresh() { overview = loadMdOverview(); }
+  const initialMdImages = prepareMdThumbnails(storage.loadPrints().mdPrints).then(refresh);
 
 </script>
 
@@ -41,13 +45,19 @@
     {:then}
       <!-- 別の画面を開いても監視セッションと一覧を保持する。 -->
       <div hidden={active !== 'monitor'}>
-        <MonitorTab bind:monitoring onListChanged={() => listTab?.refresh()} />
+        <MonitorTab bind:monitoring characters={overview?.characters ?? []} onListChanged={refresh} />
       </div>
-      <div hidden={active !== 'list'}>
-        <ListTab bind:this={listTab} />
-      </div>
-      {#if active !== 'monitor' && active !== 'list'}
-        <PlaceholderTab label={tabs.find((tab) => tab.id === active)?.label ?? ''} />
+      {#if overview}
+        <div hidden={active !== 'list'}>
+          <ListTab saved={overview} {refresh} />
+        </div>
+        {#if active === 'history'}
+          <HistoryTab history={overview.history} />
+        {:else if active === 'settings'}
+          <SettingsTab {overview} {refresh} />
+        {:else if active === 'guide'}
+          <GuideTab />
+        {/if}
       {/if}
     {/await}
   </main>

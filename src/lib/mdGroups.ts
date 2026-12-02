@@ -1,5 +1,6 @@
 import { decodeBits, type MdEntry, type PrintEntry } from '../storage';
 import { mdNameTemplates } from '../anchors/mdNames';
+import { withMdDefaults } from '../mdCatalog';
 import { savedMdTextKey } from './mdTextKey';
 import type { TextFingerprint } from './textMask';
 
@@ -83,7 +84,7 @@ export interface MdGroup {
 
 export function findMdGroup(groups: MdGroup[], fingerprint: Fingerprint, recognizedName?: string): MdGroup | undefined {
   if (recognizedName) {
-    const named = groups.find((g) => mdNameKey(g.md.name) === recognizedName);
+    const named = groups.find((g) => (g.md.catalogName ?? mdNameKey(g.md.name)) === recognizedName);
     if (named) return named;
   }
   if (fingerprint.textKey) {
@@ -112,14 +113,17 @@ export function groupMds(mds: MdEntry[], prints: PrintEntry[]): MdGroup[] {
     const explicit = !!mdNameKey(md.name);
     const recognized = fingerprint && recognizeMdName(fingerprint);
     const name = explicit ? canonicalMdName(md.name) ?? md.name : recognized ?? '';
-    return { md: name === md.name ? md : { ...md, name }, explicit, recognized, entry, fingerprint };
+    const resolved = withMdDefaults({ ...md, name }, recognized);
+    return { md: resolved, explicit, recognized, entry, fingerprint };
   });
   // 登録済みの名前とリセット設定を代表にし、次に自動で読めた名前、最後に未識別の画像を照合する。
-  const ordered = [...entries.filter((e) => e.explicit), ...entries.filter((e) => !e.explicit && e.md.name),
+  const named = entries.filter((e) => e.explicit);
+  const ordered = [...named.filter((e) => e.md.catalogName && mdNameKey(e.md.name) !== e.md.catalogName),
+    ...named.filter((e) => !e.md.catalogName || mdNameKey(e.md.name) === e.md.catalogName), ...entries.filter((e) => !e.explicit && e.md.name),
     ...entries.filter((e) => !e.explicit && !e.md.name)];
   const namedByPrint = new Map<string, Set<MdGroup>>();
   for (const { md, entry, fingerprint, explicit, recognized } of ordered) {
-    const key = mdNameKey(md.name);
+    const key = md.catalogName ?? mdNameKey(md.name);
     let group = byName.get(key);
     if (!group && !explicit && recognized) {
       const aliases = namedByPrint.get(recognized);
