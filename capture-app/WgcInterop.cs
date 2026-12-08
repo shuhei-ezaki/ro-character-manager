@@ -82,7 +82,7 @@ internal static class WgcInterop
         try
         {
             var accessIid = Direct3DDxgiInterfaceAccessIid;
-            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(surfacePtr, ref accessIid, out var accessPtr));
+            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(surfacePtr, in accessIid, out var accessPtr));
             try
             {
                 // IDirect3DDxgiInterfaceAccess の vtable: 0:QueryInterface 1:AddRef 2:Release 3:GetInterface

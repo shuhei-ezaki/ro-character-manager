@@ -23,11 +23,13 @@ internal sealed class CaptureServer : IDisposable
     private WindowCaptureSession? _windowSession;
 
     public int Port { get; }
+    private readonly string _allowedOrigin;
     public event Action<string>? Log;
 
-    public CaptureServer(int port)
+    public CaptureServer(int port, Uri toolUrl)
     {
         Port = port;
+        _allowedOrigin = toolUrl.GetLeftPart(UriPartial.Authority);
         _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
     }
 
@@ -122,18 +124,34 @@ internal sealed class CaptureServer : IDisposable
     {
         var req = ctx.Request;
         var res = ctx.Response;
-        res.Headers.Add("Access-Control-Allow-Origin", "*");
+        res.Headers.Add("Cache-Control", "no-store");
+        res.Headers.Add("Vary", "Origin");
+        var origin = req.Headers["Origin"];
+        if (!string.Equals(origin, _allowedOrigin, StringComparison.Ordinal))
+        {
+            WriteJson(res, 403, new { error = "ROキャプチャで設定されたサイトから接続してください" });
+            return;
+        }
+        res.Headers.Add("Access-Control-Allow-Origin", origin);
         res.Headers.Add("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
         res.Headers.Add("Access-Control-Allow-Headers", "Content-Type");
 
         if (req.HttpMethod == "OPTIONS")
         {
+            if (req.Headers["Access-Control-Request-Private-Network"] == "true")
+                res.Headers.Add("Access-Control-Allow-Private-Network", "true");
             res.StatusCode = 204;
             res.Close();
             return;
         }
 
-        switch (req.Url?.AbsolutePath)
+        var path = req.Url?.AbsolutePath;
+        if (req.HttpMethod != (path == "/select" ? "POST" : "GET"))
+        {
+            WriteJson(res, 405, new { error = "method not allowed" });
+            return;
+        }
+        switch (path)
         {
             case "/windows":
                 HandleWindows(res);

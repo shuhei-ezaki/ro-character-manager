@@ -62,11 +62,10 @@
       </li>
     </ol>
     <details>
-      <summary>Windowsアプリの起動方法</summary>
-      <p>プロジェクト内の <code>capture-app/bin/Debug/net8.0-windows10.0.22621.0/RoCaptureApp.exe</code> を開きます。監視中はROキャプチャとクールタイム帳の両方を開いておいてください。</p>
-      <p>「.NET Desktop Runtime」の案内が出て、ユーザーフォルダーに .NET 8 をインストール済みの場合は、プロジェクトのフォルダーでPowerShellを開き、次の2行で起動できます。</p>
-      <pre><code>$env:DOTNET_ROOT_X64 = "$env:LOCALAPPDATA\Microsoft\dotnet"
-.\capture-app\bin\Debug\net8.0-windows10.0.22621.0\RoCaptureApp.exe</code></pre>
+      <summary>Windowsアプリのダウンロードと起動方法</summary>
+      <p><a href="https://github.com/shuhei-ezaki/ro-character-manager/releases/latest/download/RoCaptureApp-win-x64.zip">ROキャプチャをダウンロード（Windows x64・ZIP）</a></p>
+      <p>ZIPを右クリックして「すべて展開」を選び、展開先の <code>RoCaptureApp.exe</code> を起動します。Windows Desktop Runtimeは同梱されています。</p>
+      <p>アプリでROを選択し、このサイトの「監視」から「監視を開始」を押します。ブラウザがローカルネットワークへの接続許可を求めたら「許可」を選びます。監視中はアプリとこのサイトの両方を開いておいてください。</p>
     </details>
     <details>
       <summary>ブラウザの画面共有を使う場合</summary>
@@ -175,5 +174,5 @@
   details { padding: .55rem .8rem; border: 1px solid var(--line); background: var(--panel); border-radius: 4px; }
   summary { cursor: pointer; font-weight: 600; }
   code { overflow-wrap: anywhere; }
-  pre { overflow-x: auto; margin: .55rem 0 0; }
+  details a { color: var(--accent); }
 </style>

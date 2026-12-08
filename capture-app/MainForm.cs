@@ -5,8 +5,12 @@ namespace RoCaptureApp;
 public sealed class MainForm : Form
 {
     private const int ServerPort = 51739;
-
-    private readonly CaptureServer _server = new(ServerPort);
+#if DEBUG
+    private static readonly Uri ToolUrl = new("http://localhost:5183/");
+#else
+    private static readonly Uri ToolUrl = new("https://ro-character-manager.shuhei-ezaki.workers.dev/");
+#endif
+    private readonly CaptureServer _server = new(ServerPort, ToolUrl);
     private readonly ComboBox _windowCombo = new();
     private readonly Button _refreshButton = new();
     private readonly Button _selectButton = new();
@@ -76,7 +80,8 @@ public sealed class MainForm : Form
         _toolUrlBox.Left = 12;
         _toolUrlBox.Top = 138;
         _toolUrlBox.Width = 320;
-        _toolUrlBox.Text = "http://localhost:5183/";
+        _toolUrlBox.ReadOnly = true;
+        _toolUrlBox.Text = ToolUrl.AbsoluteUri;
 
         _openToolButton.Text = "キャラクター管理ツールを開く";
         _openToolButton.Left = 340;
@@ -137,12 +142,10 @@ public sealed class MainForm : Form
 
     private void OpenTool()
     {
-        var url = _toolUrlBox.Text.Trim();
-        if (string.IsNullOrEmpty(url)) return;
         try
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-            AppendLog($"ツールを開きました: {url}");
+            Process.Start(new ProcessStartInfo(ToolUrl.AbsoluteUri) { UseShellExecute = true });
+            AppendLog($"ツールを開きました: {ToolUrl}");
         }
         catch (Exception ex)
         {
