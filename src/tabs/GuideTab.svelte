@@ -1,4 +1,5 @@
 <script lang="ts">
+  const windowsDownloadUrl = 'https://github.com/shuhei-ezaki/ro-character-manager/releases/latest/download/RoCaptureApp-win-x64.zip';
   type GuidePart = 'キャラ名' | 'MD名' | '入場中' | '待機中' | '入場可' | '未記録';
   let picked = $state('luna-sara');
   let left = $state(false);
@@ -29,7 +30,12 @@
   <h2 id="guide-title">使い方</h2>
 
   <section>
-    <h3>監視を始める</h3>
+    <h3>Windowsアプリ「ROキャプチャ」を使う</h3>
+    <a class="download" href={windowsDownloadUrl}>
+      <strong>ROキャプチャをダウンロード（Windows x64・ZIP）</strong>
+      <span>{windowsDownloadUrl}</span>
+    </a>
+    <p>ダウンロードしたZIPを右クリックして<strong>「すべて展開」</strong>を選び、展開先の <code>RoCaptureApp.exe</code> を起動します。.NETランタイムは同梱されています。</p>
     <ol class="steps">
       <li>
         <h4>ROの画面を準備</h4>
@@ -58,15 +64,10 @@
             <span class="radio">◉ Windowsキャプチャアプリ</span>
             <b class="highlight">監視を開始</b></div>
         </div>
-        <p>「監視」で<strong>「Windowsキャプチャアプリ」</strong>を選び、「監視を開始」を押します。右上に「監視中」と出たら準備完了です。</p>
+        <p>このサイトの「監視」で「Windowsキャプチャアプリ」を選び、<strong>「監視を開始」</strong>を押します。右上に「監視中」と表示されます。</p>
       </li>
     </ol>
-    <details>
-      <summary>Windowsアプリのダウンロードと起動方法</summary>
-      <p><a href="https://github.com/shuhei-ezaki/ro-character-manager/releases/latest/download/RoCaptureApp-win-x64.zip">ROキャプチャをダウンロード（Windows x64・ZIP）</a></p>
-      <p>ZIPを右クリックして「すべて展開」を選び、展開先の <code>RoCaptureApp.exe</code> を起動します。Windows Desktop Runtimeは同梱されています。</p>
-      <p>アプリでROを選択し、このサイトの「監視」から「監視を開始」を押します。ブラウザがローカルネットワークへの接続許可を求めたら「許可」を選びます。監視中はアプリとこのサイトの両方を開いておいてください。</p>
-    </details>
+    <p class="note">ブラウザがローカルネットワークへの接続許可を求めたら「許可」を選びます。監視中はROキャプチャとこのサイトを開いたままにしてください。</p>
     <details>
       <summary>ブラウザの画面共有を使う場合</summary>
       <p>「監視」で「ブラウザの画面共有」を選び、「監視を開始」を押します。ブラウザの共有画面でROのウィンドウを選んでください。</p>
@@ -130,6 +131,10 @@
   article { max-width: 62rem; line-height: 1.65; }
   section { margin-top: 1.25rem; border-top: 1px solid var(--line); padding-top: 1rem; }
   h3 { font-size: 1.06rem; }
+  .download { display: block; width: fit-content; max-width: 100%; margin-top: .65rem; padding: .65rem 1rem; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--accent); text-decoration: none; }
+  .download:hover, .download:focus-visible { border-color: var(--accent); background: var(--raised); }
+  .download strong { color: inherit; text-decoration: underline; text-underline-offset: .2em; }
+  .download span { display: block; margin-top: .2rem; font: .8rem/1.5 var(--numbers); color: var(--soft); overflow-wrap: anywhere; }
   p, details { margin: .65rem 0 0; }
   .steps { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1rem; padding: 0; list-style: none; counter-reset: step; }
   .steps li { counter-increment: step; }
@@ -174,5 +179,4 @@
   details { padding: .55rem .8rem; border: 1px solid var(--line); background: var(--panel); border-radius: 4px; }
   summary { cursor: pointer; font-weight: 600; }
   code { overflow-wrap: anywhere; }
-  details a { color: var(--accent); }
 </style>

@@ -38,3 +38,15 @@ Windows版はPowerShellで次のように発行します。リリースごとに
 dotnet publish capture-app/RoCaptureApp.csproj -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o capture-app/bin/publish/win-x64
 Compress-Archive -Path capture-app/bin/publish/win-x64/* -DestinationPath capture-app/bin/RoCaptureApp-win-x64.zip
 ```
+
+## 公開作業の記録（2026年12月8日）
+
+- [x] 元の5コミットをSHA-1へ移行。次回は隣の `../ro-character-manager-sha1` で開発する。
+- [x] 新リポジトリの `main` を既存Workerに接続。接続後のコミット `80b7dd8` のpushを起点に、本番の自動デプロイが成功。
+- [x] [Windows版1.0.0](https://github.com/shuhei-ezaki/ro-character-manager/releases/tag/capture-v1.0.0)を公開。未ログインでダウンロードしたZIPと、検証したZIPのSHA-256が一致。
+- [x] このPCで共通ランタイムの参照先を空にした状態で、展開したZIP内の `coreclr.dll` が実際に読み込まれることを確認。公開サイトのChromeから実際のROウィンドウを取得し、監視の開始・停止まで確認。
+
+## Pagesへの公開（2026年12月9日）
+
+- [x] `ro-character-manager-sha1` の `main` をCloudflare Pagesに接続。`e81f4bb` のpushで本番デプロイが成功し、[Pages版](https://ro-character-manager.pages.dev/)の表示を確認。
+- [x] [ROキャプチャ1.0.1](https://github.com/shuhei-ezaki/ro-character-manager/releases/tag/capture-v1.0.1)を公開。ChromeでPages版から実際のROウィンドウの監視を開始・停止し、公開リンクから取得したZIPと検証したZIPのSHA-256が一致。

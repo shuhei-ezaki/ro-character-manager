@@ -10,6 +10,7 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+.wrangler/
 *.local
 
 # 実機検証用のスクリーンショット・切り抜き(個人のキャラ名等を含むため)
