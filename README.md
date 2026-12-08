@@ -1,8 +1,10 @@
 # クールタイム帳（画面認識版）
 
-[Web版を開く](https://ro-character-manager.shuhei-ezaki.workers.dev/) · [ROキャプチャをダウンロード（Windows x64）](https://github.com/shuhei-ezaki/ro-character-manager/releases/latest/download/RoCaptureApp-win-x64.zip)
+[Web版を開く](https://ro-character-manager.pages.dev/) · [ROキャプチャをダウンロード（Windows x64）](https://github.com/shuhei-ezaki/ro-character-manager/releases/latest/download/RoCaptureApp-win-x64.zip)
 
 WindowsではZIPをすべて展開して `RoCaptureApp.exe` を開き、取り込むROのウィンドウを選択します。Web版の「監視」で監視を開始してください。ZIPには.NET 10 Windows Desktop Runtimeが同梱されています。キャラ設定と入場履歴は使用中のブラウザに保存されます。
+
+旧URLで登録したキャラや履歴は、同じブラウザで[旧Workers版](https://ro-character-manager.shuhei-ezaki.workers.dev/)を開くと利用できます。Pages版のデータは別に保存されます。Pages版と接続するにはROキャプチャ1.0.1以降をお使いください。
 
 ## Web版のローカル開発
 
@@ -26,7 +28,9 @@ Windowsキャプチャアプリを使う場合は、アプリでROのウィン�
 
 ## 配布版の作成
 
-Web版は `npm.cmd ci` と `npm.cmd run build` でビルドします。Cloudflare Workersでは `wrangler.jsonc` が `dist` を配信します。
+Web版は `npm.cmd ci` と `npm.cmd run build` でビルドします。Cloudflare Pagesのビルドコマンドは `npm run build`、出力ディレクトリは `dist` です。
+
+日常の開発先は [ro-character-manager-sha1](https://github.com/shuhei-ezaki/ro-character-manager-sha1) です。PRを `main` にマージすると、Cloudflare Pagesが本番サイトを更新します。Windows版のZIPは[公開リポジトリのReleases](https://github.com/shuhei-ezaki/ro-character-manager/releases)で配布します。「使い方」のリンクに合わせて、アセット名を `RoCaptureApp-win-x64.zip` にします。
 
 Windows版はPowerShellで次のように発行します。リリースごとに空の出力フォルダーを使用してください。ZIPを展開し、アプリの起動とRO画面の取り込みを確認してから公開用のGitHub Releasesに添付します。
 

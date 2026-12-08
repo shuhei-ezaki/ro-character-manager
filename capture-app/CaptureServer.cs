@@ -23,13 +23,17 @@ internal sealed class CaptureServer : IDisposable
     private WindowCaptureSession? _windowSession;
 
     public int Port { get; }
-    private readonly string _allowedOrigin;
+    private readonly HashSet<string> _allowedOrigins;
     public event Action<string>? Log;
 
     public CaptureServer(int port, Uri toolUrl)
     {
         Port = port;
-        _allowedOrigin = toolUrl.GetLeftPart(UriPartial.Authority);
+        _allowedOrigins = new(StringComparer.Ordinal) { toolUrl.GetLeftPart(UriPartial.Authority) };
+#if !DEBUG
+        // 旧サイトに保存された履歴を使う利用者も引き続き接続できるようにする。
+        _allowedOrigins.Add("https://ro-character-manager.shuhei-ezaki.workers.dev");
+#endif
         _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
     }
 
@@ -127,7 +131,7 @@ internal sealed class CaptureServer : IDisposable
         res.Headers.Add("Cache-Control", "no-store");
         res.Headers.Add("Vary", "Origin");
         var origin = req.Headers["Origin"];
-        if (!string.Equals(origin, _allowedOrigin, StringComparison.Ordinal))
+        if (origin is null || !_allowedOrigins.Contains(origin))
         {
             WriteJson(res, 403, new { error = "ROキャプチャで設定されたサイトから接続してください" });
             return;

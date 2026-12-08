@@ -8,7 +8,7 @@ public sealed class MainForm : Form
 #if DEBUG
     private static readonly Uri ToolUrl = new("http://localhost:5183/");
 #else
-    private static readonly Uri ToolUrl = new("https://ro-character-manager.shuhei-ezaki.workers.dev/");
+    private static readonly Uri ToolUrl = new("https://ro-character-manager.pages.dev/");
 #endif
     private readonly CaptureServer _server = new(ServerPort, ToolUrl);
     private readonly ComboBox _windowCombo = new();
